@@ -1,0 +1,66 @@
+package com.eckofox.security;
+
+
+import com.eckofox.user.User;
+import com.eckofox.user.UserRepository;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.AllArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.stereotype.Service;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+@AllArgsConstructor
+public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
+    private final UserRepository userRepository;
+
+    /**
+     * Handles successfully OAuth2-authentication.
+     * If the user is not present in the database an account is created and saved.
+     *
+     * @param request associated with the authentication
+     * @param response used after authentication
+     * @param authentication token used for authentication
+
+     */
+    @Override
+    public void onAuthenticationSuccess(HttpServletRequest request,
+                                        HttpServletResponse response,
+                                        Authentication authentication) {
+
+        OAuth2AuthenticationToken oAuth2Token = (OAuth2AuthenticationToken) authentication;
+        OAuth2User oAuth2User = oAuth2Token.getPrincipal();
+
+        Optional<User> optionalUser = userRepository.findByOpenIDConnectID(oAuth2User.getName());
+
+        if (optionalUser.isEmpty()) { //if the OpenIDUser exists
+            String username = "";
+
+            /*
+              since Google and GitHub do not have the same attributes the following if statements gets the username
+              based on the authorized client registration ID extracted from the authentication-token.
+             */
+            if (oAuth2Token.getAuthorizedClientRegistrationId().equals("github")) {
+                username = oAuth2User.getAttribute("login");
+            }
+
+            if (oAuth2Token.getAuthorizedClientRegistrationId().equals("google")) {
+                username = oAuth2User.getAttribute("email");
+            }
+
+            var user = new User(UUID.randomUUID(), username, oAuth2User.getName(),
+                    oAuth2Token.getAuthorizedClientRegistrationId());
+            userRepository.save(user);
+            System.out.println(user.getOpenIDConnectProvider() + " - " + user.getUsername() + " saved as " + user.getUserId());
+        } else {
+            System.out.println(optionalUser.get().getOpenIDConnectProvider() + " - " + optionalUser.get().getUsername()
+                    + " logged in as " + optionalUser.get().getUserId());
+        }
+    }
+}
